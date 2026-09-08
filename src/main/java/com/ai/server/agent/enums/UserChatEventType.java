@@ -34,7 +34,17 @@ public enum UserChatEventType {
     /**
      * 分析预览事件 — 前端渲染日志分析洞察卡片（含统计概览 + 智能建议）
      */
-    SYSTEM_ANALYSIS(1006);
+    SYSTEM_ANALYSIS(1006),
+
+    /**
+     * 子任务开始事件 — 多任务模式下标识一个子任务的开始（携带任务序号/总数/意图/子任务描述）
+     */
+    TASK_START(1007),
+
+    /**
+     * 子任务结束事件 — 多任务模式下标识一个子任务的结束
+     */
+    TASK_END(1008);
 
     private final int value;
 }
