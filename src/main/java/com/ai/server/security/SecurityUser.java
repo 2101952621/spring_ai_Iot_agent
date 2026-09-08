@@ -41,6 +41,10 @@ public class SecurityUser implements UserDetails {
         this.authorities = Collections.singletonList(new SimpleGrantedAuthority(role != null ? role : "ROLE_USER"));
     }
 
+    public String getPrimaryRole() {
+        return authorities.isEmpty() ? "ROLE_USER" : authorities.iterator().next().getAuthority();
+    }
+
     @Override
     public String getUsername() {
         return email;

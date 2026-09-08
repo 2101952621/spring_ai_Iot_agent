@@ -35,7 +35,6 @@ public class WebFunctionTools {
             "返回的字段中将通过特殊卡片消息推送给前端展示'打开'按钮。")
     public List<WebFunctionInfo> queryWebFunctionByName(@ToolParam(description = "用户提到的功能名称或关键词") String keyword,
             ToolContext toolContext) {
-
         if (StrUtil.isBlank(keyword)) {
             return List.of();
         }

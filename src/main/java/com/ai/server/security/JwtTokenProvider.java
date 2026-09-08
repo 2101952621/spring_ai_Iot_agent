@@ -9,14 +9,19 @@ import org.springframework.stereotype.Component;
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.util.Date;
+import java.util.UUID;
 import java.util.function.Function;
 
-/**
- * JWT Token 提供器
- */
 @Slf4j
 @Component
 public class JwtTokenProvider {
+
+    /** Token 类型声明名 */
+    public static final String CLAIM_TOKEN_TYPE = "tokenType";
+    /** Access Token 类型标识 */
+    public static final String TYPE_ACCESS = "ACCESS";
+    /** Refresh Token 类型标识 */
+    public static final String TYPE_REFRESH = "REFRESH";
 
     @Value("${jwt.secret}")
     private String jwtSecret;
@@ -31,12 +36,16 @@ public class JwtTokenProvider {
         return Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
     }
 
-    public String generateAccessToken(SecurityUser user) {
+    public String generateAccessToken(SecurityUser user, String sessionId) {
         return Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(user.getUsername())
                 .claim("userId", user.getUuidId().toString())
                 .claim("email", user.getEmail())
                 .claim("firstName", user.getFirstName() != null ? user.getFirstName() : "")
+                .claim("role", user.getPrimaryRole())
+                .claim("sessionId", sessionId)
+                .claim(CLAIM_TOKEN_TYPE, TYPE_ACCESS)
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + jwtExpiration))
                 .signWith(getSigningKey())
@@ -45,7 +54,10 @@ public class JwtTokenProvider {
 
     public String generateRefreshToken(SecurityUser user) {
         return Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(user.getUsername())
+                .claim("userId", user.getUuidId().toString())
+                .claim(CLAIM_TOKEN_TYPE, TYPE_REFRESH)
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + refreshExpiration))
                 .signWith(getSigningKey())
@@ -60,8 +72,24 @@ public class JwtTokenProvider {
         return extractClaim(token, claims -> claims.get("userId", String.class));
     }
 
+    public String extractJti(String token) {
+        return extractClaim(token, Claims::getId);
+    }
+
+    public String extractSessionId(String token) {
+        return extractClaim(token, claims -> claims.get("sessionId", String.class));
+    }
+
+    public String extractTokenType(String token) {
+        return extractClaim(token, claims -> claims.get(CLAIM_TOKEN_TYPE, String.class));
+    }
+
     public Date extractExpiration(String token) {
         return extractClaim(token, Claims::getExpiration);
+    }
+
+    public long getRemainingValidity(String token) {
+        return Math.max(0, extractExpiration(token).getTime() - System.currentTimeMillis());
     }
 
     public <T> T extractClaim(String token, Function<Claims, T> claimsResolver) {
@@ -87,7 +115,18 @@ public class JwtTokenProvider {
         }
     }
 
+    public boolean isTokenValidOfType(String token, String expectedType) {
+        if (!isTokenValid(token)) {
+            return false;
+        }
+        return expectedType.equals(extractTokenType(token));
+    }
+
     public boolean isTokenExpired(String token) {
         return extractExpiration(token).before(new Date());
+    }
+
+    public long getRefreshExpiration() {
+        return refreshExpiration;
     }
 }

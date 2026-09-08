@@ -72,9 +72,6 @@ public abstract class AbstractBaseAgent implements BaseAgent {
                 .content();
     }
 
-    /**
-     * 流式处理 — 模板方法，子类可通过钩子干预流程
-     */
     @Override
     public Flux<ChatEventVO> processStream(String question, String sessionId, UUID userId) {
         var requestId = generateRequestId();
@@ -85,18 +82,20 @@ public abstract class AbstractBaseAgent implements BaseAgent {
                 .stream()
                 .chatResponse()
                 .doFirst(() ->
-                        redisService.setCacheObject(generateStatusKey(sessionId), true,
+                        redisService.setCacheObject(generateStatusKey(sessionId), requestId,
                                 GENERATE_STATUS_TIMEOUT_MINUTES, TimeUnit.MINUTES))
                 .doOnCancel(() -> {
                     saveStopHistoryRecord(conversationId, outputBuilder.toString());
                     onStreamCancel(sessionId, userId, outputBuilder.toString());
                 })
                 .takeWhile(response ->
-                        Boolean.TRUE.equals(redisService.getCacheObject(generateStatusKey(sessionId))))
+                        requestId.equals(redisService.getCacheObject(generateStatusKey(sessionId))))
                 .concatMap(chatResponse ->
                         transformChatResponse(chatResponse, outputBuilder, requestId))
                 .doFinally(signalType -> {
-                    redisService.deleteObject(generateStatusKey(sessionId));
+                    if (requestId.equals(redisService.getCacheObject(generateStatusKey(sessionId)))) {
+                        redisService.deleteObject(generateStatusKey(sessionId));
+                    }
                     afterProcessStream(sessionId, userId, outputBuilder.toString());
                 });
     }
@@ -245,6 +244,9 @@ public abstract class AbstractBaseAgent implements BaseAgent {
     }
 
     private void saveStopHistoryRecord(String conversationId, String content) {
+        if (StrUtil.isEmpty(content)) {
+            return;
+        }
         chatMemory.add(conversationId, new AssistantMessage(content));
     }
 

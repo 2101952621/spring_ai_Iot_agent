@@ -1,36 +1,30 @@
 package com.ai.server.service;
 
+import com.ai.server.model.vo.LoginLogVO;
 import com.ai.server.model.vo.UserVO;
 import com.ai.server.security.auth.AuthResponse;
 import com.ai.server.security.auth.LoginRequest;
+import org.springframework.data.domain.Page;
 
-/**
- * 认证服务接口
- */
 public interface AuthService {
 
-    /**
-     * 用户登录
-     */
-    AuthResponse login(LoginRequest request);
+    AuthResponse login(LoginRequest request, String ip, String userAgent);
 
-    /**
-     * 刷新Token
-     */
     AuthResponse refreshToken(String refreshToken);
 
-    /**
-     * 获取当前用户信息
-     */
+    void logout(String accessToken);
+
     UserVO getCurrentUser();
 
-    /**
-     * 修改密码
-     */
-    void changePassword(String oldPassword, String newPassword);
+    void changePassword(String oldPassword, String newPassword, String currentAccessToken);
 
-    /**
-     * 注销账号
-     */
-    void deleteAccount();
+    void deleteAccount(String currentAccessToken);
+
+
+    boolean isCaptchaRequired(String username);
+
+
+    Page<LoginLogVO> getMyLoginLogs(int page, int size);
+
+    Page<LoginLogVO> getAllLoginLogs(int page, int size);
 }

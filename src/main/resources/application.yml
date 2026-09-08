@@ -71,7 +71,7 @@ spring:
               # 高德地图 MCP 服务基础地址
               url: "${AMAP_MCP_BASE_URL:https://mcp.amap.com}"
               # SSE 端点（携带高德 Web 服务 API Key）
-              sse-endpoint: "/sse?key=${AMAP_MCP_API_KEY:your-amap-web-service-api-key}"
+              sse-endpoint: "/sse?key=${AMAP_MCP_API_KEY:c53f437d61c9c71ae7cf09fc8b5dbcdc}"
   logging:
     level:
       org.springframework.ai.chat.client.advisor: DEBUG
@@ -108,8 +108,8 @@ spring:
   mail:
     host: smtp.qq.com
     port: 587
-    username: test@qq.com
-    password: 888888888888
+    username: 2101952621@qq.com
+    password: uhossnaghvztejaf
     properties:
       mail:
         smtp:
@@ -124,8 +124,8 @@ jwt:
   # JWT 签名密钥（HMAC-SHA256，要求至少 256-bit / 32 字符）
   # 生产环境务必通过环境变量覆盖，切勿硬编码
   secret: ${JWT_SECRET:your-256-bit-secret-key-for-jwt-token-generation-must-be-long-enough}
-  # Access Token 有效期（毫秒），默认 24 小时
-  expiration: ${JWT_EXPIRATION:86400000}
+  # Access Token 有效期（毫秒），默认 2 小时（配合前端静默续期，短有效期降低泄漏风险）
+  expiration: ${JWT_EXPIRATION:7200000}
   # Refresh Token 有效期（毫秒），默认 7 天
   refresh-expiration: ${JWT_REFRESH_EXPIRATION:604800000}
 
@@ -133,6 +133,15 @@ jwt:
 app:
   base-url: http://localhost:8080
   email-from: noreply@agent.com
+  # 登录安全防护策略（防暴力破解）
+  security:
+    login:
+      # 连续失败多少次后锁定账号
+      max-fail-attempts: ${LOGIN_MAX_FAIL_ATTEMPTS:5}
+      # 锁定时长（分钟）
+      lock-duration-minutes: ${LOGIN_LOCK_DURATION_MINUTES:15}
+      # 连续失败多少次后要求图形验证码
+      captcha-threshold: ${LOGIN_CAPTCHA_THRESHOLD:3}
 
 logging:
   level:

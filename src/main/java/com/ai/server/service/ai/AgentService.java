@@ -6,9 +6,6 @@ import reactor.core.publisher.Flux;
 
 import java.util.UUID;
 
-/**
- * AI代理服务接口
- */
 public interface AgentService {
 
     String getConversationId(UUID userId, String sessionId);

@@ -62,10 +62,10 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/login").permitAll()
                         .requestMatchers("/api/auth/login/public").permitAll()
                         .requestMatchers("/api/auth/token").permitAll()
+                        .requestMatchers("/api/auth/captcha").permitAll()
+                        .requestMatchers("/api/auth/captcha/required").permitAll()
                         .anyRequest().authenticated()
                 )
-                // 关键：允许 SecurityContext 自动持久化到 RequestAttribute，
-                // 确保 SSE 等异步调度（Async Dispatch）时认证信息不丢失
                 .securityContext(securityContext -> securityContext.requireExplicitSave(false))
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
 

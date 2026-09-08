@@ -47,6 +47,10 @@ public class UserEntity implements Serializable {
     @Column(name = "country", length = 50)
     private String country;
 
+    @Column(name = "role", length = 20)
+    @Builder.Default
+    private String role = "ROLE_USER";
+
     @Column(name = "enabled", nullable = false)
     @Builder.Default
     private Boolean enabled = true;
@@ -77,6 +81,9 @@ public class UserEntity implements Serializable {
     protected void prePersist() {
         if (this.createTime == null) {
             this.createTime = LocalDateTime.now();
+        }
+        if (this.role == null) {
+            this.role = "ROLE_USER";
         }
         if (this.enabled == null) {
             this.enabled = true;

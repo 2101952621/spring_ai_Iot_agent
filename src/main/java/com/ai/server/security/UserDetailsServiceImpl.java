@@ -1,5 +1,6 @@
 package com.ai.server.security;
 
+import cn.hutool.core.util.StrUtil;
 import com.ai.server.model.entity.UserEntity;
 import com.ai.server.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -24,9 +25,6 @@ public class UserDetailsServiceImpl implements UserDetailsService {
         return toSecurityUser(user);
     }
 
-    /**
-     * UserEntity → SecurityUser 转换
-     */
     public SecurityUser toSecurityUser(UserEntity user) {
         return SecurityUser.builder()
                 .uuidId(user.getId())
@@ -37,7 +35,7 @@ public class UserDetailsServiceImpl implements UserDetailsService {
                 .phone(user.getPhone())
                 .enabled(user.getEnabled())
                 .activated(user.getActivated())
-                .role("ROLE_USER")
+                .role(StrUtil.isNotBlank(user.getRole()) ? user.getRole() : "ROLE_USER")
                 .build();
     }
 }

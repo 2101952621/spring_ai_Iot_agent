@@ -1,5 +1,6 @@
 package com.ai.server.security;
 
+import com.ai.server.security.session.TokenSessionService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -19,12 +20,6 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 
-/**
- * JWT 认证过滤器
- * <p>
- * 从请求头 Authorization: Bearer <token> 中提取 JWT，
- * 通过 UserDetailsService 加载用户信息，设置到 SecurityContextHolder。
- */
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -32,6 +27,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtTokenProvider jwtTokenProvider;
     private final UserDetailsService userDetailsService;
+    private final TokenSessionService tokenSessionService;
 
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest request,
@@ -39,10 +35,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                                     @NonNull FilterChain filterChain) throws ServletException, IOException {
         String token = extractTokenFromRequest(request);
 
-        if (token != null && jwtTokenProvider.isTokenValid(token)) {
-            String username = jwtTokenProvider.extractUsername(token);
+        if (token != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+            boolean valid = jwtTokenProvider.isTokenValidOfType(token, JwtTokenProvider.TYPE_ACCESS)
+                    && !tokenSessionService.isTokenBlacklisted(jwtTokenProvider.extractJti(token));
 
-            if (SecurityContextHolder.getContext().getAuthentication() == null) {
+            if (valid) {
+                String username = jwtTokenProvider.extractUsername(token);
                 try {
                     UserDetails userDetails = userDetailsService.loadUserByUsername(username);
                     UsernamePasswordAuthenticationToken authToken =
@@ -52,6 +50,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 } catch (UsernameNotFoundException e) {
                     log.warn("JWT 中用户不存在: {}", username);
                 }
+            } else if (jwtTokenProvider.isTokenValid(token)) {
+                log.debug("Token 已失效（拉黑或类型不符）, jti={}", jwtTokenProvider.extractJti(token));
             }
         }
 

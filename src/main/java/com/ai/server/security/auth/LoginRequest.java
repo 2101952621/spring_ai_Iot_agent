@@ -17,4 +17,10 @@ public class LoginRequest {
 
     @NotBlank(message = "密码")
     private String password;
+
+    /** 验证码唯一标识（触发人机验证后必填） */
+    private String captchaId;
+
+    /** 验证码输入（触发人机验证后必填） */
+    private String captchaCode;
 }

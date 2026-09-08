@@ -18,6 +18,8 @@ public class UserVO {
     private String phone;
     private String gender;
     private String country;
+    /** 用户角色：ROLE_USER / ROLE_ADMIN */
+    private String role;
     private Boolean enabled;
     private Boolean activated;
 }
