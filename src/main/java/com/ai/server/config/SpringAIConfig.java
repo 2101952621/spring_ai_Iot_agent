@@ -40,4 +40,17 @@ public class SpringAIConfig {
                 .defaultAdvisors(new SimpleLoggerAdvisor())
                 .build();
     }
+
+    /**
+     * 汇总智能体专用客户端 — 无对话记忆：
+     * 汇总输出仅面向前端展示（展示层），各子任务的事实结果已由专业 Agent 写入 chatMemory（记忆层），
+     * 若汇总结果再入记忆会造成同轮内容重复污染上下文，故此处不挂 MessageChatMemoryAdvisor。
+     */
+    @Bean
+    public ChatClient summaryChatClient(OpenAiChatModel model) {
+        return ChatClient
+                .builder(model)
+                .defaultAdvisors(new SimpleLoggerAdvisor())
+                .build();
+    }
 }

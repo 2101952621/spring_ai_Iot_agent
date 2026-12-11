@@ -5,6 +5,7 @@ import com.ai.server.agent.BaseAgent;
 import com.ai.server.agent.enums.AgentTypeEnum;
 import com.ai.server.agent.enums.UserChatEventType;
 import com.ai.server.model.dto.SubTask;
+import com.ai.server.model.dto.SubTaskResult;
 import com.ai.server.model.vo.ChatEventVO;
 import com.ai.server.model.vo.TaskProgressVO;
 import com.ai.server.service.RedisService;
@@ -18,6 +19,7 @@ import reactor.core.publisher.Flux;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -28,7 +30,9 @@ import java.util.stream.Collectors;
  * 执行流程：
  *   1. 会话更新（统一入口，避免重复调用）
  *   2. 任务拆分（TaskSplitter 将用户输入拆分为有序子任务列表）
- *      - 多任务：按用户意图顺序串行执行各子任务 Agent，合并事件流返回
+ *      - 多任务：按用户意图顺序串行执行各子任务 Agent；汇总模式启用时，
+ *        各子任务文本结果仅收集不透传，全部完成后由 MultiTaskSummarizer
+ *        整合为一段自然的最终答复统一流式输出（不暴露"任务N/M"等内部过程）
  *      - 单任务：直接分发对应 Agent
  *   3. 策略分发（根据意图结果匹配具体 Agent）
  *   4. 流式执行 + 兜底处理
@@ -53,20 +57,19 @@ public class AgentOrchestrator {
     private final ChatMemory chatMemory;
     private final TaskSplitter taskSplitter;
     private final RedisService redisService;
+    private final MultiTaskSummarizer multiTaskSummarizer;
 
     public AgentOrchestrator(List<BaseAgent> agents,
                              @Lazy AgentService agentService,
                              ChatMemory chatMemory,
                              TaskSplitter taskSplitter,
-                             RedisService redisService) {
+                             RedisService redisService,
+                             MultiTaskSummarizer multiTaskSummarizer) {
         this.agentRegistry = agents.stream()
                 .collect(Collectors.toMap(
                         BaseAgent::getAgentType,
                         Function.identity(),
-                        (existing, replacement) -> {
-                            log.warn("检测到重复的 AgentTypeEnum: {}, 保留已注册的 Agent", existing.getAgentType());
-                            return existing;
-                        },
+                        (existing, replacement) -> existing,
                         ConcurrentHashMap::new
                 ));
         this.routeAgent = agentRegistry.get(AgentTypeEnum.ROUTE);
@@ -74,6 +77,7 @@ public class AgentOrchestrator {
         this.chatMemory = chatMemory;
         this.taskSplitter = taskSplitter;
         this.redisService = redisService;
+        this.multiTaskSummarizer = multiTaskSummarizer;
         log.info("AgentOrchestrator 初始化完成，已注册 {} 个智能体: {}",
                 agentRegistry.size(),
                 agentRegistry.keySet().stream().map(AgentTypeEnum::getAgentName).toList());
@@ -81,11 +85,6 @@ public class AgentOrchestrator {
 
     /**
      * 编排核心入口：任务拆分 → 策略分发 → 流式响应（多任务按意图顺序串行执行并合并）
-     *
-     * @param question  用户问题
-     * @param sessionId 会话ID
-     * @param userId    用户ID
-     * @return 流式聊天事件
      */
     public Flux<ChatEventVO> orchestrate(String question, String sessionId, UUID userId) {
         agentService.update(sessionId, question, userId);
@@ -99,7 +98,7 @@ public class AgentOrchestrator {
         List<SubTask> subTasks = taskSplitter.split(question);
         if (subTasks.size() > 1) {
             log.info("多任务模式: sessionId={}, taskCount={}, tasks={}", sessionId, subTasks.size(), subTasks);
-            return multiTaskStream(subTasks, sessionId, userId);
+            return multiTaskStream(subTasks, sessionId, userId, question);
         }
         if (subTasks.size() == 1) {
             SubTask subTask = subTasks.get(0);
@@ -111,6 +110,10 @@ public class AgentOrchestrator {
             }
             log.warn("子任务意图 {} 未注册对应 Agent，转兜底路由: sessionId={}", subTask.getIntent(), sessionId);
         }
+        return defaultProcessTask(question, sessionId, userId);
+    }
+
+    private Flux<ChatEventVO> defaultProcessTask(String question, String sessionId, UUID userId) {
         String intentResult;
         try {
             intentResult = routeAgent.process(question, sessionId, userId);
@@ -155,12 +158,11 @@ public class AgentOrchestrator {
         });
     }
 
-    /**
-     * 多任务流式执行
-     */
-    private Flux<ChatEventVO> multiTaskStream(List<SubTask> subTasks, String sessionId, UUID userId) {
+    private Flux<ChatEventVO> multiTaskStream(List<SubTask> subTasks, String sessionId, UUID userId, String question) {
         String multiTaskKey = MULTI_TASK_STATUS_KEY_PREFIX + sessionId;
         int total = subTasks.size();
+        boolean summarize = multiTaskSummarizer.isEnabled();
+        List<SubTaskResult> taskResults = new CopyOnWriteArrayList<>();
         List<Flux<ChatEventVO>> orderedTasks = new ArrayList<>(total);
         for (int i = 0; i < total; i++) {
             final int index = i;
@@ -171,7 +173,8 @@ public class AgentOrchestrator {
                             sessionId, index + 1, total);
                     return Flux.empty();
                 }
-                BaseAgent targetAgent = agentRegistry.get(AgentTypeEnum.agentNameOf(subTask.getIntent()));
+                AgentTypeEnum taskType = AgentTypeEnum.agentNameOf(subTask.getIntent());
+                BaseAgent targetAgent = taskType == null ? null : agentRegistry.get(taskType);
                 if (targetAgent == null) {
                     log.warn("子任务意图 {} 未注册对应 Agent，跳过: sessionId={}, index={}/{}",
                             subTask.getIntent(), sessionId, index + 1, total);
@@ -179,34 +182,83 @@ public class AgentOrchestrator {
                 }
                 log.info("开始执行子任务: sessionId={}, index={}/{}, intent={}, subQuery={}",
                         sessionId, index + 1, total, subTask.getIntent(), subTask.getSubQuery());
-                TaskProgressVO progress = TaskProgressVO.builder()
-                        .index(index + 1)
-                        .total(total)
-                        .intent(subTask.getIntent())
-                        .subQuery(subTask.getSubQuery())
-                        .build();
+                TaskProgressVO progress = buildProgress(taskType, subTask, index, total);
                 ChatEventVO startEvent = ChatEventVO.builder()
                         .eventType(UserChatEventType.TASK_START.getValue())
-                        .eventData(progress)
-                        .build();
-                ChatEventVO endEvent = ChatEventVO.builder()
-                        .eventType(UserChatEventType.TASK_END.getValue())
                         .eventData(progress)
                         .build();
                 Flux<ChatEventVO> taskBody = targetAgent
                         .processStream(subTask.getSubQuery(), sessionId, userId)
                         .filter(event -> event.getEventType() != UserChatEventType.STOP.getValue());
-                return Flux.concat(Flux.just(startEvent), taskBody, Flux.just(endEvent));
+                if (!summarize) {
+                    ChatEventVO endEvent = ChatEventVO.builder()
+                            .eventType(UserChatEventType.TASK_END.getValue())
+                            .eventData(progress)
+                            .build();
+                    return Flux.concat(Flux.just(startEvent), taskBody, Flux.just(endEvent));
+                }
+                StringBuilder taskOutput = new StringBuilder();
+                List<String> cardHints = new CopyOnWriteArrayList<>();
+                return Flux.concat(Flux.just(startEvent),
+                        taskBody
+                                .doOnNext(event -> collectSubTaskOutput(event, taskOutput, cardHints))
+                                .filter(event -> event.getEventType() != UserChatEventType.DATA.getValue()),
+                        Flux.defer(() -> {
+                            taskResults.add(new SubTaskResult(subTask.getIntent(), subTask.getSubQuery(),
+                                    taskOutput.toString(), List.copyOf(cardHints)));
+                            return Flux.just(ChatEventVO.builder()
+                                    .eventType(UserChatEventType.TASK_END.getValue())
+                                    .eventData(progress)
+                                    .build());
+                        }));
             }));
         }
-        return Flux.concat(orderedTasks)
+        Flux<ChatEventVO> pipeline = Flux.concat(orderedTasks)
                 .doFirst(() -> redisService.setCacheObject(multiTaskKey, true,
-                        MULTI_TASK_STATUS_TIMEOUT_MINUTES, TimeUnit.MINUTES))
+                        MULTI_TASK_STATUS_TIMEOUT_MINUTES, TimeUnit.MINUTES));
+        if (summarize) {
+            pipeline = pipeline.concatWith(Flux.defer(() ->
+                    Boolean.TRUE.equals(redisService.getCacheObject(multiTaskKey))
+                            ? multiTaskSummarizer.summarize(question, taskResults, sessionId, multiTaskKey)
+                            : Flux.empty()));
+        }
+        return pipeline
                 .concatWith(Flux.defer(() ->
                         Boolean.TRUE.equals(redisService.getCacheObject(multiTaskKey))
                                 ? Flux.just(AbstractBaseAgent.STOP_EVENT)
                                 : Flux.empty()))
                 .doFinally(signalType -> redisService.deleteObject(multiTaskKey));
+    }
+
+    /**
+     * 构建子任务进度事件载体（statusText 为面向用户的自然语言进度提示）
+     */
+    private TaskProgressVO buildProgress(AgentTypeEnum taskType, SubTask subTask, int index, int total) {
+        return TaskProgressVO.builder()
+                .index(index + 1)
+                .total(total)
+                .intent(subTask.getIntent())
+                .subQuery(subTask.getSubQuery())
+                .statusText(taskType.getProgressText() + "：" + subTask.getSubQuery())
+                .build();
+    }
+
+    /**
+     * 收集子任务输出素材：文本结果追加到缓冲区，卡片类事件记录提示说明（供汇总智能体引导用户查看）
+     */
+    private void collectSubTaskOutput(ChatEventVO event, StringBuilder taskOutput, List<String> cardHints) {
+        if (event.getEventType() == UserChatEventType.DATA.getValue()
+                && event.getEventData() instanceof String text) {
+            taskOutput.append(text);
+            return;
+        }
+        if (event.getEventType() == UserChatEventType.CARD.getValue()) {
+            cardHints.add("功能跳转卡片");
+        } else if (event.getEventType() == UserChatEventType.SYSTEM_DOWNLOAD.getValue()) {
+            cardHints.add("文件下载卡片");
+        } else if (event.getEventType() == UserChatEventType.SYSTEM_ANALYSIS.getValue()) {
+            cardHints.add("日志分析预览卡片");
+        }
     }
 
     /**

@@ -33,4 +33,10 @@ public class TaskProgressVO {
      * 子任务描述
      */
     private String subQuery;
+
+    /**
+     * 子任务状态
+     */
+    private String status;
+    private String statusText;
 }

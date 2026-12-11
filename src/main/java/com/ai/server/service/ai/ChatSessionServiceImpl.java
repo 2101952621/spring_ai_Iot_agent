@@ -164,7 +164,7 @@ public class ChatSessionServiceImpl implements ChatSessionService {
         }
         session.setTitle(title);
         chatSessionRepository.save(session);
-        log.info("更新会话标题成功: sessionId={}, title={}", sessionId, title);
+        log.info("更新会话标题成功: sessionId={}, title={}", sessionId, title); 
     }
 
     private ChatSessionVO toChatSessionVO(ChatSessionEntity entity) {

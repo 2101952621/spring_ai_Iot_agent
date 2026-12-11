@@ -11,19 +11,6 @@ import org.springframework.stereotype.Component;
 
 import java.util.UUID;
 
-/**
- * 意图路由智能体 — AgentOrchestrator 中的 Intent Classifier
- * <pre>
- * 职责：
- *   1. 接收用户原始输入
- *   2. 通过 LLM + System Prompt 识别意图
- *   3. 返回意图编码（RECOMMEND / KNOWLEDGE / 兜底文本）
- *
- * 注意：
- *   - 此 Agent 的 process() 方法由 AgentOrchestrator 调用，用于意图分类
- *   - processStream() 一般不会在此 Agent 上调用（路由Agent本身不提供流式业务响应）
- * </pre>
- */
 @Slf4j
 @Component
 @RequiredArgsConstructor

@@ -143,6 +143,19 @@ app:
       # 连续失败多少次后要求图形验证码
       captcha-threshold: ${LOGIN_CAPTCHA_THRESHOLD:3}
 
+# ================================================================
+# AI Multi-Task Summary - 多任务结果汇总智能体
+# ================================================================
+ai:
+  multi-task:
+    summary:
+      # 是否启用汇总（关闭后回退为逐任务透传的原始行为）
+      enabled: ${AI_MULTI_TASK_SUMMARY_ENABLED:true}
+      # 汇总流式输出的元素间超时（秒），超时自动降级为分节拼接输出
+      timeout-seconds: ${AI_MULTI_TASK_SUMMARY_TIMEOUT_SECONDS:60}
+      # 单个子任务结果参与汇总的最大字符数（超出截断，防止 Prompt 过长）
+      max-result-chars: ${AI_MULTI_TASK_SUMMARY_MAX_RESULT_CHARS:8000}
+
 logging:
   level:
     com.ai.agent: DEBUG
